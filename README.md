@@ -45,6 +45,7 @@ npm start
 
 - `npm run dist` … インストーラーを `dist/` に作る
 - `$env:GH_TOKEN = (gh auth token); npm run release` … GitHub Releases に公開（ランチャーの自動アップデート用 `latest.yml` も一緒に上がる）
+  - アップロードが途中で失敗したら `gh release upload v<版> dist/LumiereLauncher-Setup-<版>.exe dist/*.blockmap dist/latest.yml --clobber`（latest.yml の sha512・size が exe と合っているか確認）
 - 自動テスト：`$env:LAUNCHER_DATA="<一時フォルダ>"; .\node_modules\electron\dist\electron.exe . --selftest`（`SELFTEST_APPS=id1,id2` でダウンロードするアプリを指定）
 
 ※ Node 26 では electron の postinstall が動かないことがあります。そのときは `%LOCALAPPDATA%\electron\Cache` の zip を `node_modules\electron\dist` に展開し、`node_modules\electron\path.txt` に `electron.exe` と書きます。

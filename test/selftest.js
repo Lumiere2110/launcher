@@ -26,6 +26,19 @@ module.exports = async function selftest({ getMain, appWindows }) {
   try {
     await new Promise(r => win.webContents.once('did-finish-load', r));
     await sleep(500);
+    if (process.env.SELFTEST_MODE === 'update') {
+      // 既にある部屋に入り、アップデート表示→すべてアップデート を確かめる
+      await js(`document.querySelector('#pass').value='1234'; document.querySelector('#unlockForm').requestSubmit(); true`);
+      await waitFor(`!document.querySelector('#room').hidden`);
+      await waitFor(`!!document.querySelector('#updAll')`, 60000);
+      await shot('10-update-banner');
+      await js(`document.querySelector('#updAll').click(); true`);
+      await waitFor(`!document.querySelector('#updAll') && !document.querySelector('.bar')`, 300000);
+      await shot('11-updated');
+      log('PASS update');
+      setTimeout(() => app.exit(0), 300);
+      return;
+    }
     await shot('01-create');
     // 部屋をつくる
     await js(`document.querySelector('#cName').value='テスト'; document.querySelector('#cPass').value='1234'; document.querySelector('#cPass2').value='1234'; document.querySelector('#createForm').requestSubmit(); true`);

@@ -54,7 +54,8 @@
       {
         "provider": "github",
         "owner": "Lumiere2110",
-        "repo": "launcher"
+        "repo": "launcher",
+        "releaseType": "release"
       }
     ]
   }
