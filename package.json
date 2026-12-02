@@ -1,0 +1,61 @@
+{
+  "name": "lumiere-launcher",
+  "version": "1.0.0",
+  "description": "今まで作ったサイトをダウンロード・アップデートして遊べるランチャー",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
+  },
+  "author": "Lumiere2110",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  },
+  "productName": "Lumiere Launcher",
+  "build": {
+    "appId": "io.github.lumiere2110.launcher",
+    "productName": "Lumiere Launcher",
+    "artifactName": "LumiereLauncher-Setup-${version}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "catalog.json",
+      "renderer/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lumiere Launcher"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Lumiere2110",
+        "repo": "launcher"
+      }
+    ]
+  }
+}

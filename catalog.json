@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "categories": [
+    { "id": "study", "name": "学習", "icon": "📘" },
+    { "id": "typing", "name": "タイピング", "icon": "⌨️" },
+    { "id": "game", "name": "ゲーム", "icon": "🎮" },
+    { "id": "tool", "name": "ツール", "icon": "🧰" },
+    { "id": "site", "name": "サイト", "icon": "🌐" }
+  ],
+  "apps": [
+    { "id": "remember", "name": "remember", "sub": "用語クイズ", "repo": "Lumiere2110/remember", "branch": "main", "path": "", "category": "study", "icon": "🧠", "color": "#7c5cff", "description": "用語を選んで4択・3択問題を解くクイズゲーム。単語カードやCBTテストもあります。" },
+    { "id": "ichimon-ittou-quiz", "name": "一問一答クイズ", "sub": "自分で登録した問題で遊ぶ", "repo": "Lumiere2110/ichimon-ittou-quiz", "branch": "main", "path": "", "category": "study", "icon": "❓", "color": "#ff8a3d", "description": "自分で登録した問題で遊べる一問一答クイズ。" },
+    { "id": "shiken", "name": "試験", "sub": "CBT方式の過去問", "repo": "Lumiere2110/shiken", "branch": "main", "path": "", "category": "study", "icon": "📝", "color": "#2fb7a4", "description": "いろいろな試験の過去問を CBT 方式で解ける Web アプリ。" },
+    { "id": "ap-study-cards", "name": "応用情報 暗記カード", "sub": "Anki 風カード", "repo": "Lumiere2110/ap-study-cards", "branch": "main", "path": "", "category": "study", "icon": "🗂️", "color": "#4e8cff", "description": "応用情報技術者試験向けの Anki 風暗記カードアプリ。" },
+    { "id": "yougoda", "name": "用語打", "sub": "学術用語タイピング", "repo": "Lumiere2110/yougoda", "branch": "main", "path": "", "category": "typing", "icon": "🎯", "color": "#e5487a", "description": "学術用語をタイピングするゲーム。" },
+    { "id": "ryakugo-da", "name": "略語打", "sub": "略語の正式名称をタイプ", "repo": "Lumiere2110/ryakugo-da", "branch": "main", "path": "", "category": "typing", "icon": "🔤", "color": "#f2b32b", "description": "略語を見て、正式名称を英語でタイプして当てるタイピングゲーム。" },
+    { "id": "typing-dojo", "name": "タイピング道場", "sub": "漢字と英単語", "repo": "Lumiere2110/typing-dojo", "branch": "main", "path": "", "category": "typing", "icon": "🥋", "color": "#d8553f", "description": "漢字と英単語のタイピングゲーム。5段階のレベルとミスの解説付き。" },
+    { "id": "typing-quiz", "name": "タイピングクイズ", "sub": "タイピングで答える", "repo": "Lumiere2110/typing-quiz", "branch": "main", "path": "", "category": "typing", "icon": "💬", "color": "#3fb5e5", "description": "タイピングで答える一問一答クイズゲーム。" },
+    { "id": "game-hub", "name": "ミニゲームハブ", "sub": "ブロック崩し・オセロ ほか", "repo": "Lumiere2110/game-hub", "branch": "main", "path": "", "category": "game", "icon": "🕹️", "color": "#5bd16b", "description": "ブロック崩し、オセロ、藪の中などのミニゲームを集めたハブ。" },
+    { "id": "joho-game", "name": "情報ゲーム", "sub": "情報システム運営ストラテジー", "repo": "Lumiere2110/joho-game", "branch": "build", "path": "", "category": "game", "icon": "🖥️", "color": "#3a7bd5", "description": "情報システムを企画・設計・開発・運用するストラテジーゲーム。" },
+    { "id": "freedom-land", "name": "Freedom Land", "sub": "3Dミニゲーム集（Web版）", "repo": "Lumiere2110/freedom-land", "branch": "main", "path": "docs", "category": "game", "icon": "🎡", "color": "#ff5fa2", "description": "みんなで遊べるオリジナル3Dミニゲーム集の Web 版（ひとり＋CPU）。" },
+    { "id": "ukishima-crystal", "name": "浮島クリスタル", "sub": "3Dアクション", "repo": "Lumiere2110/ukishima-crystal", "branch": "main", "path": "", "category": "game", "icon": "💎", "color": "#6a5cff", "description": "夜空の浮島でクリスタルを集める Three.js 製の3Dアクションゲーム。" },
+    { "id": "my-notebook", "name": "My notebook", "sub": "メモ・ノート", "repo": "Lumiere2110/My-notebook", "branch": "main", "path": "", "category": "tool", "icon": "📓", "color": "#c69c6d", "description": "メモや画像を自由に記録できるノート。データはランチャーの中に保存されます。" },
+    { "id": "mod-site", "name": "Lumiere Mods", "sub": "Minecraft Mod 配布", "repo": "Lumiere2110/mod-site", "branch": "main", "path": "", "category": "site", "icon": "⛏️", "color": "#58a55c", "description": "自作 Minecraft Mod（NeoForge）の配布サイト。" },
+    { "id": "record", "name": "Record", "sub": "作業記録", "repo": "Lumiere2110/Record", "branch": "main", "path": "", "category": "site", "icon": "📚", "color": "#9a7bd5", "description": "作ったプロジェクトの目的と作業記録。" },
+    { "id": "my-web", "name": "my web", "sub": "ポートフォリオ", "repo": "Lumiere2110/my_web", "branch": "main", "path": "", "category": "site", "icon": "🏠", "color": "#e08e45", "description": "自己紹介と作品集のポートフォリオサイト。" }
+  ]
+}

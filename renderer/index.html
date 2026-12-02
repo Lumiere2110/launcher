@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Lumiere Launcher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- ウィンドウ上部（ドラッグで移動できる帯） -->
+  <header class="titlebar">
+    <span class="logo">✦</span>
+    <span class="brand">Lumiere Launcher</span>
+    <span class="self-update" id="selfUpdate" hidden></span>
+  </header>
+
+  <!-- 部屋の入口（パスコード） -->
+  <section id="lock" class="lock" hidden></section>
+
+  <!-- 部屋の中 -->
+  <section id="room" class="room" hidden>
+    <nav class="side">
+      <div class="room-badge">
+        <div class="avatar" id="avatar">?</div>
+        <div>
+          <div class="room-name" id="roomName"></div>
+          <div class="room-label">の部屋</div>
+        </div>
+      </div>
+      <button class="nav" data-view="home"><span>🏠</span>マイルーム<b class="count" id="updCount" hidden></b></button>
+      <button class="nav" data-view="all"><span>🧭</span>すべてのアプリ</button>
+      <div class="cats" id="cats"></div>
+      <div class="side-bottom">
+        <button class="nav" data-view="settings"><span>⚙️</span>設定</button>
+        <button class="nav" id="lockBtn"><span>🔒</span>部屋をロック</button>
+        <div class="ver" id="ver"></div>
+      </div>
+    </nav>
+    <main class="main" id="main"></main>
+  </section>
+
+  <div class="toasts" id="toasts"></div>
+  <div class="modal-back" id="modal" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
