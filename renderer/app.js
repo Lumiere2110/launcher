@@ -16,8 +16,68 @@ const state = {
   query: '',
   detail: null,
   checking: false,
+  shortcuts: {},   // id -> { desktop, start }
 };
 const AUTO_KEY = 'autoUpdate';
+const SC_DESKTOP_KEY = 'autoShortcutDesktop'; // ダウンロードしたらデスクトップにショートカット
+const SC_START_KEY = 'autoShortcutStart';     // ダウンロードしたらスタートメニューに追加
+const flag = (key, def = true) => (localStorage.getItem(key) ?? (def ? '1' : '0')) === '1';
+
+// ---------------- ゲームごとのアイコン（Windows のショートカット・タスクバー用） ----------------
+function shade(hex, f) {
+  const n = parseInt(String(hex).replace('#', ''), 16) || 0x666666;
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f))));
+  return `rgb(${c.join(',')})`;
+}
+function iconPngs(a) {
+  return [16, 24, 32, 48, 64, 256].map(s => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = s;
+    const g = cv.getContext('2d');
+    const r = s * 0.22;
+    g.beginPath();
+    g.moveTo(r, 0); g.arcTo(s, 0, s, s, r); g.arcTo(s, s, 0, s, r); g.arcTo(0, s, 0, 0, r); g.arcTo(0, 0, s, 0, r);
+    g.closePath();
+    const grad = g.createLinearGradient(0, 0, s, s);
+    grad.addColorStop(0, shade(a.color, 1.15));
+    grad.addColorStop(1, shade(a.color, 0.6));
+    g.fillStyle = grad;
+    g.fill();
+    // 左上を少し光らせる
+    const shine = g.createRadialGradient(s * 0.25, s * 0.2, 0, s * 0.25, s * 0.2, s * 0.7);
+    shine.addColorStop(0, 'rgba(255,255,255,.35)');
+    shine.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = shine;
+    g.fill();
+    g.font = `${Math.round(s * 0.6)}px "Segoe UI Emoji", "Segoe UI Symbol", sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(a.icon || '★', s / 2, s * 0.54);
+    return cv.toDataURL('image/png');
+  });
+}
+async function syncIcons(ids) {
+  for (const id of ids) {
+    const a = appById(id);
+    if (a) await L.setIcon(id, iconPngs(a)).catch(() => {});
+  }
+}
+async function loadShortcuts() {
+  state.shortcuts = await L.shortcuts(Object.keys(state.installed)).catch(() => ({}));
+}
+async function setShortcut(id, where, on, quiet = false) {
+  try {
+    state.shortcuts[id] = await L.setShortcut(id, where, on);
+    if (!quiet) toast(`${appById(id).name} を${where === 'desktop' ? 'デスクトップ' : 'スタートメニュー'}${on ? 'に追加しました' : 'から外しました'}`, 'ok');
+  } catch (e) { toast(errText(e), 'err'); }
+}
+
+// ショートカットから起動されたとき：部屋に入ったらそのゲームを開く
+async function afterUnlock() {
+  const r = await L.openPending();
+  if (r.error) toast(`${r.id}：${r.error}`, 'err');
+  enterRoom();
+}
 
 // ---------------- 共通 ----------------
 function toast(msg, kind = '') {
@@ -90,17 +150,22 @@ async function showLock() {
       const err = $('#err');
       if (p1.length < 4) { err.textContent = 'パスコードは4文字以上にしてください'; return; }
       if (p1 !== p2) { err.textContent = 'パスコードが一致しません'; return; }
-      try { await L.room.create(name, p1); enterRoom(); }
+      try { await L.room.create(name, p1); afterUnlock(); }
       catch (ex) { err.textContent = errText(ex); }
     };
     setTimeout(() => $('#cName').focus(), 50);
     return;
   }
+  const pend = st.pending;
   box.innerHTML = `
     <form class="door" id="unlockForm">
-      <div class="emoji">🚪</div>
-      <h1>${esc(st.name)} の部屋</h1>
-      <p>パスコードを入力してください</p>
+      ${pend
+        ? `<div class="pend-icon" style="--c:${esc(pend.color)}">${esc(pend.icon)}</div>
+           <h1>${esc(pend.name)}</h1>
+           <p>${esc(st.name)} の部屋のパスコードを入れると開きます</p>`
+        : `<div class="emoji">🚪</div>
+           <h1>${esc(st.name)} の部屋</h1>
+           <p>パスコードを入力してください</p>`}
       <input class="field pass" id="pass" type="password" maxlength="32" autocomplete="current-password" autofocus>
       <button class="btn primary" type="submit">入る</button>
       <div class="err" id="err"></div>
@@ -123,7 +188,7 @@ async function showLock() {
     e.preventDefault();
     const inp = $('#pass');
     const r = await L.room.unlock(inp.value);
-    if (r.ok) { clearInterval(timer); enterRoom(); return; }
+    if (r.ok) { clearInterval(timer); afterUnlock(); return; }
     inp.value = '';
     const form = $('#unlockForm');
     form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake');
@@ -156,7 +221,9 @@ async function enterRoom() {
   state.installed = inst;
   state.running = new Set(run);
   if (cat.source !== 'online') toast('オフラインのため、保存してある一覧を表示しています');
+  await loadShortcuts();
   render();
+  syncIcons(Object.keys(state.installed));
   checkUpdates(true);
 }
 
@@ -184,6 +251,12 @@ async function installApp(id) {
     const meta = await L.install(id);
     state.installed[id] = meta;
     state.latest[id] = { sha: meta.sha, date: meta.commitDate, commits: meta.commits };
+    await syncIcons([id]);
+    if (!wasInstalled) {
+      // 設定に合わせて、デスクトップ・スタートメニューにショートカットを置く
+      if (flag(SC_DESKTOP_KEY)) await setShortcut(id, 'desktop', true, true);
+      if (flag(SC_START_KEY)) await setShortcut(id, 'start', true, true);
+    }
     toast(`${a.name} を${wasInstalled ? 'アップデート' : 'ダウンロード'}しました`, 'ok');
   } catch (e) {
     toast(`${a.name}：${errText(e)}`, 'err');
@@ -215,6 +288,7 @@ async function uninstallApp(id) {
   try {
     await L.uninstall(id, clear);
     delete state.installed[id];
+    delete state.shortcuts[id];
     toast(`${a.name} を削除しました`);
   } catch (e) { toast(errText(e), 'err'); }
   render();
@@ -290,6 +364,7 @@ function renderDetail(id) {
   const lat = state.latest[id];
   const busy = !!state.progress[id];
   const upd = hasUpdate(id);
+  const sc = state.shortcuts[id] || {};
   let actions = '';
   if (busy) actions = `<div class="progress">${progressHTML(id)}</div>`;
   else if (!inst) actions = `<button class="btn primary" data-act="install">⬇ ダウンロード</button>`;
@@ -324,7 +399,14 @@ function renderDetail(id) {
         <dt>サイズ</dt><dd>${inst ? fmtSize(inst.size) : '—'}</dd>
         <dt>入手日</dt><dd>${inst ? fmtDate(inst.installedAt) : '—'}</dd>
         <dt>ソース</dt><dd><button class="linkbtn" data-act="repo">${esc(a.repo)}</button></dd>
-      </dl></div>
+      </dl>
+      <h3 style="margin-top:22px">Windows に表示</h3>
+      ${inst ? `
+        <label class="check"><input type="checkbox" data-sc="desktop" ${sc.desktop ? 'checked' : ''}> デスクトップにアイコン</label>
+        <label class="check" style="margin-top:8px"><input type="checkbox" data-sc="start" ${sc.start ? 'checked' : ''}> スタートメニューに追加</label>
+        <p class="note">アイコンから、このアプリだけをウィンドウで開けます。開いている間はタスクバーにも並ぶので、右クリック →「タスクバーにピン留めする」もできます。</p>`
+        : `<p class="note" style="margin-top:0">ダウンロードすると、デスクトップやスタートメニューにアイコンを置けます。</p>`}
+      </div>
     </div>`;
 }
 
@@ -341,6 +423,12 @@ function renderSettings() {
     <div class="card"><h3>アップデート</h3>
       <label class="check"><input type="checkbox" id="autoUpd" ${auto ? 'checked' : ''}> 起動したときに、アプリを自動でアップデートする</label>
       <div class="row" style="margin-top:14px"><button class="btn ghost small" id="selfCheck">ランチャー本体の更新を確認</button><span class="note" style="margin:0">いまのバージョン：v${esc(state.version)}</span></div></div>
+    <div class="card"><h3>Windows に表示</h3>
+      <label class="check"><input type="checkbox" id="autoScDesktop" ${flag(SC_DESKTOP_KEY) ? 'checked' : ''}> ダウンロードしたら、デスクトップにアイコンを置く</label>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="autoScStart" ${flag(SC_START_KEY) ? 'checked' : ''}> ダウンロードしたら、スタートメニューに追加する</label>
+      <p class="note">アイコンをダブルクリックすると、そのアプリだけがウィンドウで開きます（部屋がロックされていればパスコードを聞きます）。</p>
+      <div class="row" style="margin-top:12px"><button class="btn ghost small" id="scAll">入っているアプリ全部のアイコンを作る</button>
+        <button class="btn ghost small" id="scNone">全部のアイコンを外す</button></div></div>
     <div class="card"><h3>データ</h3>
       <p class="note" style="margin-top:0">アプリと保存データは、このPCの中だけに保存されます（%APPDATA%\\Lumiere Launcher）。</p>
       <div class="row" style="margin-top:10px"><button class="btn ghost small" id="openData">📁 データフォルダを開く</button></div></div>
@@ -425,6 +513,17 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'openData': L.openData(); break;
+    case 'scAll': case 'scNone': {
+      const on = t.id === 'scAll';
+      const ids = Object.keys(state.installed);
+      if (on && !flag(SC_DESKTOP_KEY) && !flag(SC_START_KEY)) { toast('上の「デスクトップ」か「スタートメニュー」にチェックを入れてください', 'err'); break; }
+      for (const id of ids) {
+        if (!on || flag(SC_DESKTOP_KEY)) await setShortcut(id, 'desktop', on, true);
+        if (!on || flag(SC_START_KEY)) await setShortcut(id, 'start', on, true);
+      }
+      toast(on ? `${ids.length}個のアプリのアイコンを作りました` : 'アイコンを外しました', 'ok');
+      break;
+    }
     case 'resetRoom': {
       const ok = await confirmBox('部屋をリセットしますか？', '<b>ダウンロードしたアプリ・保存データ・パスコードがすべて消えます。</b>元には戻せません。', 'リセットする', true);
       if (!ok) break;
@@ -439,7 +538,12 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'autoUpd') localStorage.setItem(AUTO_KEY, e.target.checked ? '1' : '0');
+  if (e.target.id === 'autoScDesktop') localStorage.setItem(SC_DESKTOP_KEY, e.target.checked ? '1' : '0');
+  if (e.target.id === 'autoScStart') localStorage.setItem(SC_START_KEY, e.target.checked ? '1' : '0');
+  if (e.target.dataset.sc && state.detail) setShortcut(state.detail, e.target.dataset.sc, e.target.checked);
 });
+L.onToast(t => toast(t.message, t.kind));
+L.onPendingChanged(() => { if (!$('#lock').hidden) showLock(); });
 
 L.onProgress(p => {
   if (p.phase === 'done' || p.phase === 'error') return;

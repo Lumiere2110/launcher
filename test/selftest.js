@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-module.exports = async function selftest({ getMain, appWindows }) {
+module.exports = async function selftest({ getMain, appWindows, DATA }) {
   const out = process.env.SELFTEST_OUT || path.join(__dirname, 'out');
   fs.mkdirSync(out, { recursive: true });
   const ids = (process.env.SELFTEST_APPS || 'ryakugo-da').split(',');
@@ -26,6 +26,26 @@ module.exports = async function selftest({ getMain, appWindows }) {
   try {
     await new Promise(r => win.webContents.once('did-finish-load', r));
     await sleep(500);
+    if (process.env.SELFTEST_MODE === 'quick') {
+      // ショートカット起動（--open=<id>）：パスコード→ゲームだけが開き、ランチャーは隠れる→閉じたら終了
+      await shot('20-quick-lock');
+      const title = await js(`document.querySelector('#unlockForm h1').textContent`);
+      log('quick lock title:', title);
+      await js(`document.querySelector('#pass').value='1234'; document.querySelector('#unlockForm').requestSubmit(); true`);
+      const end = Date.now() + 20000;
+      while (!appWindows.size && Date.now() < end) await sleep(200);
+      const [id, w] = [...appWindows.entries()][0] || [];
+      if (!w) throw new Error('quick: app window did not open');
+      if (w.webContents.isLoading()) await new Promise(r => w.webContents.once('did-stop-loading', r));
+      await sleep(1500);
+      log('quick opened', id, 'launcher visible =', win.isVisible());
+      if (win.isVisible()) throw new Error('quick: launcher should be hidden');
+      await shot('21-quick-app', w);
+      log('PASS quick (closing the game should quit the app)');
+      w.close();
+      setTimeout(() => { log('FAIL quick: app did not quit'); app.exit(1); }, 5000);
+      return;
+    }
     if (process.env.SELFTEST_MODE === 'update') {
       // 既にある部屋に入り、アップデート表示→すべてアップデート を確かめる
       await js(`document.querySelector('#pass').value='1234'; document.querySelector('#unlockForm').requestSubmit(); true`);
@@ -55,7 +75,14 @@ module.exports = async function selftest({ getMain, appWindows }) {
       await waitFor(`!!document.querySelector('[data-act=play]') || [...document.querySelectorAll('.toast.err')].length > 0`, 600000);
       const err = await js(`[...document.querySelectorAll('.toast.err')].map(t=>t.textContent).join(' | ')`);
       if (err) throw new Error('install error: ' + err);
+      await sleep(800);
       await shot(`04-detail-${id}`);
+      if (process.env.LAUNCHER_SHORTCUT_DIR) {
+        const lnk = fs.readdirSync(path.join(process.env.LAUNCHER_SHORTCUT_DIR, 'Desktop'));
+        const ico = fs.existsSync(path.join(DATA, 'apps', id, 'icon.ico'));
+        log('shortcuts on desktop:', lnk.join(', '), '| icon.ico:', ico);
+        if (!ico || !lnk.length) throw new Error('shortcut/icon missing for ' + id);
+      }
       await js(`document.querySelector('[data-act=play]').click(); true`);
       const end = Date.now() + 20000;
       while (!appWindows.get(id) && Date.now() < end) await sleep(200);

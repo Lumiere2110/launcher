@@ -4,7 +4,7 @@
 // ・サイトのダウンロード／アップデート／削除
 // ・ダウンロードしたサイトを lumi://<id>/ で開く
 // ・ランチャー本体の自動アップデート
-const { app, BrowserWindow, ipcMain, protocol, net, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, shell, session, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -16,7 +16,9 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'lumi', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
 ]);
 
-const DATA = (!app.isPackaged && process.env.LAUNCHER_DATA) || app.getPath('userData');            // %APPDATA%\Lumiere Launcher
+// 開発中のテストでは LAUNCHER_DATA で別のフォルダを使う（インストール版と同時に動かせるように）
+if (!app.isPackaged && process.env.LAUNCHER_DATA) app.setPath('userData', process.env.LAUNCHER_DATA);
+const DATA = app.getPath('userData');            // %APPDATA%\Lumiere Launcher
 const APPS_DIR = path.join(DATA, 'apps');         // ダウンロードしたサイトの置き場所
 const ROOM_FILE = path.join(DATA, 'room.json');   // 部屋の名前とパスコード（ハッシュ）
 const CATALOG_CACHE = path.join(DATA, 'catalog-cache.json');
@@ -92,8 +94,13 @@ async function loadCatalog() {
   catalog = bundledCatalog();
   return { catalog, source: 'bundled' };
 }
+function currentCatalog() {
+  if (catalog) return catalog;
+  try { const c = JSON.parse(fs.readFileSync(CATALOG_CACHE, 'utf8')); if (validCatalog(c)) return c; } catch { /* なし */ }
+  return bundledCatalog();
+}
 function findApp(id) {
-  const a = (catalog || bundledCatalog()).apps.find(x => x.id === id);
+  const a = currentCatalog().apps.find(x => x.id === id);
   if (!a) throw new Error('アプリが見つかりません: ' + id);
   return a;
 }
@@ -237,11 +244,115 @@ async function install(id) {
   }
 }
 
+// ---------- Windows のショートカット・アイコン ----------
+// デスクトップやスタートメニューに、ゲームごとのショートカットを置く。
+// ショートカットは「ランチャー --open=<id>」を起動し、そのゲームだけのウィンドウを開く。
+const SHORTCUT_TEST_DIR = (!app.isPackaged && process.env.LAUNCHER_SHORTCUT_DIR) || null; // テスト用
+function desktopDir() {
+  return SHORTCUT_TEST_DIR ? path.join(SHORTCUT_TEST_DIR, 'Desktop') : app.getPath('desktop');
+}
+function startMenuDir() {
+  return SHORTCUT_TEST_DIR ? path.join(SHORTCUT_TEST_DIR, 'StartMenu')
+    : path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Lumiere Launcher アプリ');
+}
+function safeFileName(n) { return String(n).replace(/[\\/:*?"<>|]/g, '').trim() || 'app'; }
+function shortcutPaths(a) {
+  const file = safeFileName(a.name) + '.lnk';
+  return { desktop: path.join(desktopDir(), file), start: path.join(startMenuDir(), file) };
+}
+function launchCommand(id) {
+  // 配布版：Lumiere Launcher.exe --open=<id> ／ 開発中：electron.exe "<アプリのフォルダ>" --open=<id>
+  return app.isPackaged
+    ? { target: process.execPath, args: `--open=${id}` }
+    : { target: process.execPath, args: `"${app.getAppPath()}" --open=${id}` };
+}
+function appUserModelId(id) { return 'io.github.lumiere2110.launcher.' + id; }
+function iconPath(id) { return path.join(appDir(id), 'icon.ico'); }
+function shortcutRecord(id) { return path.join(appDir(id), 'shortcuts.json'); }
+
+// PNG を何枚かまとめて .ico にする（Windows Vista 以降は PNG 入りの ico を読める）
+function makeIco(pngs) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); header.writeUInt16LE(1, 2); header.writeUInt16LE(pngs.length, 4);
+  const entries = [];
+  let offset = 6 + 16 * pngs.length;
+  for (const png of pngs) {
+    const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+    const e = Buffer.alloc(16);
+    e.writeUInt8(w >= 256 ? 0 : w, 0); e.writeUInt8(h >= 256 ? 0 : h, 1);
+    e.writeUInt16LE(1, 4); e.writeUInt16LE(32, 6);
+    e.writeUInt32LE(png.length, 8); e.writeUInt32LE(offset, 12);
+    offset += png.length;
+    entries.push(e);
+  }
+  return Buffer.concat([header, ...entries, ...pngs]);
+}
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+function setIcon(id, dataUrls) {
+  requireUnlocked();
+  if (!readMeta(id) || !Array.isArray(dataUrls) || !dataUrls.length || dataUrls.length > 8) return false;
+  const pngs = dataUrls.map(u => Buffer.from(String(u).replace(/^data:image\/png;base64,/, ''), 'base64'));
+  if (pngs.some(p => p.length < 24 || p.length > 2 * 1024 * 1024 || !p.subarray(0, 8).equals(PNG_SIG))) throw new Error('アイコンが不正です');
+  const ico = makeIco(pngs);
+  const file = iconPath(id);
+  try { if (fs.readFileSync(file).equals(ico)) return true; } catch { /* まだない */ }
+  fs.writeFileSync(file, ico);
+  // 既にあるショートカットのアイコンも新しくする
+  for (const p of Object.values(readShortcutRecord(id))) if (fs.existsSync(p)) writeShortcut(id, p);
+  return true;
+}
+function readShortcutRecord(id) {
+  try { return JSON.parse(fs.readFileSync(shortcutRecord(id), 'utf8')); } catch { return {}; }
+}
+function writeShortcut(id, p) {
+  const a = findApp(id);
+  const { target, args } = launchCommand(id);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const ok = shell.writeShortcutLink(p, fs.existsSync(p) ? 'replace' : 'create', {
+    target, args, cwd: path.dirname(process.execPath),
+    description: a.description || a.name,
+    icon: fs.existsSync(iconPath(id)) ? iconPath(id) : process.execPath, iconIndex: 0,
+    appUserModelId: appUserModelId(id),
+  });
+  if (!ok) throw new Error('ショートカットを作れませんでした');
+}
+function setShortcut(id, where, on) {
+  requireUnlocked();
+  if (where !== 'desktop' && where !== 'start') throw new Error('bad place');
+  const a = findApp(id);
+  const rec = readShortcutRecord(id);
+  if (rec[where] && rec[where] !== shortcutPaths(a)[where]) fs.rmSync(rec[where], { force: true }); // 名前が変わったとき
+  const p = shortcutPaths(a)[where];
+  if (on) {
+    if (!readMeta(id)) throw new Error('まだダウンロードされていません');
+    writeShortcut(id, p);
+    rec[where] = p;
+  } else {
+    fs.rmSync(p, { force: true });
+    delete rec[where];
+  }
+  fs.writeFileSync(shortcutRecord(id), JSON.stringify(rec));
+  return shortcutState(id);
+}
+function shortcutState(id) {
+  const rec = readShortcutRecord(id);
+  return { desktop: !!(rec.desktop && fs.existsSync(rec.desktop)), start: !!(rec.start && fs.existsSync(rec.start)) };
+}
+function removeShortcuts(id) {
+  for (const p of Object.values(readShortcutRecord(id))) fs.rmSync(p, { force: true });
+}
+function removeAllShortcuts() {
+  if (fs.existsSync(APPS_DIR)) for (const id of fs.readdirSync(APPS_DIR)) removeShortcuts(id);
+  try { if (!fs.readdirSync(startMenuDir()).length) fs.rmdirSync(startMenuDir()); } catch { /* なし */ }
+}
+
 async function uninstall(id, clearData) {
   requireUnlocked();
   if (busy.has(id)) throw new Error('ダウンロード中は削除できません');
   const w = appWindows.get(id);
   if (w && !w.isDestroyed()) w.close();
+  removeShortcuts(id);
+  try { if (!fs.readdirSync(startMenuDir()).length) fs.rmdirSync(startMenuDir()); } catch { /* なし */ }
   await fsp.rm(appDir(id), { recursive: true, force: true });
   if (clearData) {
     await session.fromPartition(PARTITION).clearStorageData({ origin: `lumi://${id}` });
@@ -329,9 +440,18 @@ function openApp(id, subpath = '') {
   const w = new BrowserWindow({
     width: 1280, height: 800, minWidth: 480, minHeight: 360,
     title: a.name, autoHideMenuBar: true, backgroundColor: '#ffffff',
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    icon: fs.existsSync(iconPath(id)) ? nativeImage.createFromPath(iconPath(id)) : path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true },
   });
+  // タスクバーでゲームごとに別のアプリとして並べる（ピン留めするとそのゲームが直接起動する）
+  if (process.platform === 'win32') {
+    const { target, args } = launchCommand(id);
+    w.setAppDetails({
+      appId: appUserModelId(id),
+      appIconPath: fs.existsSync(iconPath(id)) ? iconPath(id) : process.execPath, appIconIndex: 0,
+      relaunchCommand: `"${target}" ${args}`, relaunchDisplayName: a.name,
+    });
+  }
   guardContents(w.webContents);
   w.webContents.on('page-title-updated', (e, title) => { e.preventDefault(); w.setTitle(`${a.name} — ${title}`); });
   w.webContents.on('before-input-event', (e, input) => {
@@ -341,7 +461,12 @@ function openApp(id, subpath = '') {
     if (input.key === 'F12') { w.webContents.toggleDevTools(); e.preventDefault(); }
   });
   appWindows.set(id, w);
-  w.on('closed', () => { appWindows.delete(id); sendRunning(); });
+  w.on('closed', () => {
+    appWindows.delete(id);
+    sendRunning();
+    // ショートカットから開いてランチャーを隠しているときは、ゲームを全部閉じたら終了
+    if (appWindows.size === 0 && mainWin && !mainWin.isDestroyed() && !mainWin.isVisible()) app.quit();
+  });
   w.loadURL(target);
   sendRunning();
   return true;
@@ -378,10 +503,48 @@ function handle(name, fn) {
   });
 }
 
+// ショートカットから「--open=<id>」で起動されたとき、パスコードを入れた後に開くゲーム
+function parseOpenArg(argv) {
+  const a = (argv || []).find(x => typeof x === 'string' && x.startsWith('--open='));
+  if (!a) return null;
+  const id = a.slice(7).replace(/"/g, '').trim();
+  return /^[a-z0-9-]+$/.test(id) ? id : null;
+}
+let pendingOpen = parseOpenArg(process.argv);
+let hideAfterOpen = !!pendingOpen; // ショートカットから起動したときは、ランチャーを隠してゲームだけ出す
+function pendingInfo() {
+  if (!pendingOpen) return null;
+  try { const a = findApp(pendingOpen); return { id: a.id, name: a.name, icon: a.icon, color: a.color }; } catch { return null; }
+}
+function openPending() {
+  if (!pendingOpen) return { opened: false };
+  const id = pendingOpen;
+  pendingOpen = null;
+  try {
+    openApp(id);
+    if (hideAfterOpen && mainWin && !mainWin.isDestroyed()) mainWin.hide();
+    hideAfterOpen = false;
+    return { opened: true, id };
+  } catch (e) {
+    hideAfterOpen = false;
+    if (mainWin && !mainWin.isDestroyed()) mainWin.show();
+    return { opened: false, id, error: e.message };
+  }
+}
+
 handle('room:status', () => {
   const room = readRoom();
-  return { exists: !!room, name: room ? room.name : '', unlocked, version: app.getVersion(), waitMs: Math.max(0, lockedUntil - Date.now()) };
+  return { exists: !!room, name: room ? room.name : '', unlocked, version: app.getVersion(), waitMs: Math.max(0, lockedUntil - Date.now()), pending: pendingInfo() };
 });
+handle('launch:pending', () => { requireUnlocked(); return openPending(); });
+handle('apps:setIcon', (id, pngs) => setIcon(id, pngs));
+handle('apps:shortcuts', ids => {
+  requireUnlocked();
+  const out = {};
+  for (const id of ids) if (readMeta(id)) out[id] = shortcutState(id);
+  return out;
+});
+handle('apps:setShortcut', (id, where, on) => setShortcut(id, where, !!on));
 handle('room:create', (name, pass) => {
   if (readRoom()) throw new Error('部屋はもうあります');
   if (!validPass(pass)) throw new Error('パスコードは4〜32文字にしてください');
@@ -423,6 +586,7 @@ handle('room:reset', async () => {
   if (busy.size) throw new Error('ダウンロード中はリセットできません');
   closeAllApps();
   unlocked = false;
+  removeAllShortcuts();
   await fsp.rm(APPS_DIR, { recursive: true, force: true });
   await session.fromPartition(PARTITION).clearStorageData();
   await fsp.rm(ROOM_FILE, { force: true });
@@ -468,8 +632,20 @@ function createMainWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
+  app.on('second-instance', (_e, argv) => {
+    const id = parseOpenArg(argv);
+    if (id && unlocked) {
+      // 部屋に入っていれば、そのままゲームを開く
+      pendingOpen = id;
+      const r = openPending();
+      if (!r.error) return;
+      if (mainWin) mainWin.webContents.send('toast', { message: r.error, kind: 'err' });
+    } else if (id) {
+      // ロック中なら、パスコードを入れた後に開く
+      pendingOpen = id;
+      if (mainWin) mainWin.webContents.send('pending-changed');
+    }
+    if (mainWin) { mainWin.show(); if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); }
   });
   app.whenReady().then(() => {
     session.fromPartition(PARTITION).protocol.handle('lumi', serveApp);

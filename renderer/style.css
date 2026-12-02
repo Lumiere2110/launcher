@@ -62,6 +62,13 @@ input { font: inherit; }
   text-align: center;
 }
 .door .emoji { font-size: 52px; line-height: 1; }
+.pend-icon {
+  width: 84px; height: 84px; margin: 0 auto; border-radius: 22px;
+  display: grid; place-items: center; font-size: 48px;
+  background: var(--c);
+  background-image: radial-gradient(circle at 25% 20%, rgba(255,255,255,.35), transparent 60%), linear-gradient(135deg, var(--c), rgba(0,0,0,.4));
+  box-shadow: 0 12px 30px rgba(0,0,0,.4);
+}
 .door h1 { font-size: 22px; margin: 14px 0 4px; }
 .door p { color: var(--muted); margin: 0 0 20px; line-height: 1.6; }
 .door label { display: block; text-align: left; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
