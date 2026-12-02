@@ -44,8 +44,21 @@ npm start
 ```
 
 - `npm run dist` … インストーラーを `dist/` に作る
-- `$env:GH_TOKEN = (gh auth token); npm run release` … GitHub Releases に公開（ランチャーの自動アップデート用 `latest.yml` も一緒に上がる）
-  - アップロードが途中で失敗したら `gh release upload v<版> dist/LumiereLauncher-Setup-<版>.exe dist/*.blockmap dist/latest.yml --clobber`（latest.yml の sha512・size が exe と合っているか確認）
-- 自動テスト：`$env:LAUNCHER_DATA="<一時フォルダ>"; .\node_modules\electron\dist\electron.exe . --selftest`（`SELFTEST_APPS=id1,id2` でダウンロードするアプリを指定）
+- リリース（`npm run release` はアップロードが途中で失敗しやすいので、こちらを使う）：
+  1. `package.json` の `version` を上げて commit・push
+  2. `npm run dist`
+  3. `gh release create v<版> --target main --title "Lumiere Launcher <版>" --notes "..." dist/LumiereLauncher-Setup-<版>.exe dist/LumiereLauncher-Setup-<版>.exe.blockmap dist/latest.yml`
+  - `latest.yml` はランチャー本体の自動アップデートが読むファイル。中の sha512・size が exe と合っていないと更新に失敗する
+- 自動テスト：`$env:LAUNCHER_DATA="<一時フォルダ>"; $env:LAUNCHER_SHORTCUT_DIR="<一時フォルダ>"; .\node_modules\electron\dist\electron.exe . --selftest`
+  - `SELFTEST_APPS=id1,id2` … ダウンロードするアプリ
+  - `SELFTEST_MODE=update` … 既にある部屋でアップデートを試す ／ `SELFTEST_MODE=quick` と `--open=<id>` … ショートカット起動を試す
+  - `LAUNCHER_DATA` を指定すると、インストール版のランチャーが起動していても別々に動く
+
+## Windows に表示（ショートカット・タスクバー）
+
+- ダウンロード時（または詳細画面のチェック）で、`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Lumiere Launcher アプリ` とデスクトップに `<アプリ名>.lnk` を作る。中身は `Lumiere Launcher.exe --open=<id>`
+- アイコンは画面側で絵文字と色から描いた PNG（16〜256px）を `apps/<id>/icon.ico` にまとめたもの
+- `--open=<id>` で起動すると、パスコードの後にそのアプリだけを開いてランチャーを隠す。アプリを全部閉じると終了。ランチャーが起動中なら、そのまま開く
+- アプリのウィンドウは `setAppDetails` でアプリごとの AppUserModelID を持つので、タスクバーで別々に並び、ピン留めできる
 
 ※ Node 26 では electron の postinstall が動かないことがあります。そのときは `%LOCALAPPDATA%\electron\Cache` の zip を `node_modules\electron\dist` に展開し、`node_modules\electron\path.txt` に `electron.exe` と書きます。
